@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>简易格斗手游版</title>
+<style>
+  html, body {
+    margin:0; padding:0; background:#222; overflow:hidden; height:100%;
+    -webkit-user-select:none; -moz-user-select:none; -ms-user-select:none; user-select:none;
+    touch-action:none;
+  }
+  #game {
+    background: linear-gradient(to top, #444 0%, #222 100%);
+    display: block;
+    margin: 0 auto;
+    touch-action: none;
+    max-width: 100vw;
+    height: 60vh;
+  }
+  #controls {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    height: 35vh;
+    background: #111a;
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    padding: 10px 0;
+    user-select: none;
+    -webkit-user-select:none;
+  }
+  .control-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  button {
+    font-size: 20px;
+    width: 70px;
+    height: 70px;
+    margin: 8px;
+    border-radius: 15px;
+    border: none;
+    background: #555;
+    color: white;
+    font-weight: bold;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    box-shadow: 0 4px 8px #000a;
+    touch-action: manipulation;
+  }
+  button:active {
+    background: #0af;
+    box-shadow: 0 2px 4px #000a inset;
+  }
+  .direction-buttons {
+    display: flex;
+    justify-content: center;
+    width: 220px;
+  }
+  .direction-buttons button {
+    width: 60px; height: 60px; margin: 0 5px;
+    border-radius: 50%;
+  }
+  .actions {
+    display: flex;
+  }
+  .actions button {
+    margin: 0 10px;
+    width: 80px;
+    height: 80px;
+    border-radius: 20px;
+  }
+  #info {
+    color: #ccc; font-family: monospace; text-align:center; margin: 5px auto;
+    max-width: 800px;
+    font-size: 14px;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="game" width="800" height="400"></canvas>
+
+<div id="controls">
+  <div class="control-group" id="player1-controls">
+    <div class="direction-buttons">
+      <button id="p1-left">◀</button>
+      <button id="p1-right">▶</button>
+    </div>
+    <div class="actions">
+      <button id="p1-light">轻拳</button>
+      <button id="p1-heavy">重拳</button>
+      <button id="p1-special">必杀</button>
+    </div>
+  </div>
+</div>
+
+<div id="info">  
+  触屏操作：左右移动+轻拳/重拳/必杀<br>
+  蓝方操作区在屏幕底部中央<br>
+  这是简易版本，升级中……
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  let W = canvas.width, H = canvas.height;
+
+  // 适配高DPI屏幕
+  function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.scale(dpr, dpr);
+    W = rect.width;
+    H = rect.height;
+  }
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+
+  class Fighter {
+    constructor(x, color) {
+      this.x = x;
+      this.y = H - 120;
+      this.w = 50;
+      this.h = 100;
+      this.color = color;
+      this.speed = 5;
+      this.health = 100;
+      this.isHit = false;
+      this.hitTimer = 0;
+      this.pressed = {};
+      this.attackCooldown = 0;
+      this.comboStage = 0;
+      this.comboTimer = 0;
+      this.facing = 1;
+      this.isDead = false;
+    }
+    update(opponent) {
+      if(this.isDead) return;
+      if(this.pressed.left) this.x -= this.speed;
+      if(this.pressed.right) this.x += this.speed;
+      this.x = Math.min(W - this.w, Math.max(0, this.x));
+      this.facing = this.x < opponent.x ? 1 : -1;
+      if(this.attackCooldown > 0) this.attackCooldown--;
+      if(this.comboStage > 0) {
+        this.comboTimer--;
+        if(this.comboTimer <= 0) this.comboStage = 0;
+      }
+      if(this.isHit) {
+        this.hitTimer--;
+        if(this.hitTimer <= 0) this.isHit = false;
+      }
+    }
+    attack(type, opponent) {
+      if(this.attackCooldown > 0 || this.isDead) return;
+      if(type === 'light') {
+        if(this.comboStage === 0) {
+          this.comboStage = 1;
+          this.comboTimer = 30;
+          this.attackCooldown = 20;
+          this.tryHit(opponent, 5);
+        } else if(this.comboStage === 1) {
+          this.comboStage = 2;
+          this.comboTimer = 30;
+          this.attackCooldown = 20;
+          this.tryHit(opponent, 7);
+        } else if(this.comboStage === 2) {
+          this.comboStage = 3;
+          this.comboTimer = 30;
+          this.attackCooldown = 30;
+          this.tryHit(opponent, 10);
+        } else {
+          this.comboStage = 1;
+          this.comboTimer = 30;
+          this.attackCooldown = 20;
+          this.tryHit(opponent, 5);
+        }
+      } else if(type === 'heavy') {
+        this.attackCooldown = 40;
+        this.tryHit(opponent, 15, 60);
+      } else if(type === 'special') {
+        if(this.health < 20) return;
+        this.attackCooldown = 100;
+        this.health -= 20;
+        this.tryHit(opponent, 30, 100);
+      }
+    }
+    tryHit(opponent, damage, range=50) {
+      const dist = Math.abs(this.x - opponent.x);
+      const facingCheck = (this.facing === 1 && opponent.x > this.x) || (this.facing === -1 && opponent.x < this.x);
+      if(dist <= range && facingCheck) {
+        opponent.hit(damage, this.facing);
+      }
+    }
+    hit(damage, fromDir) {
+      if(this.isDead) return;
+      this.health -= damage;
+      this.isHit = true;
+      this.hitTimer = 10;
+      this.x += fromDir * 20;
+      this.x = Math.min(W - this.w, Math.max(0, this.x));
+      if(this.health <= 0) this.isDead = true;
+    }
+    draw(ctx) {
+      ctx.fillStyle = this.color;
+      ctx.fillRect(this.x, this.y, this.w, this.h);
+      ctx.fillStyle = 'white';
+      ctx.beginPath();
+      ctx.arc(this.x + this.w/2, this.y + 20, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'red';
+      ctx.fillRect(this.x, this.y - 20, this.w, 10);
+      ctx.fillStyle = 'lime';
+      ctx.fillRect(this.x, this.y - 20, this.w * Math.max(0, this.health / 100), 10);
+      if(this.isHit && Math.floor(this.hitTimer / 2) % 2 === 0) {
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        ctx.fillRect(this.x, this.y, this.w, this.h);
+      }
+      if(this.comboStage >= 2) {
+        ctx.fillStyle = 'yellow';
+        ctx.font = '20px monospace';
+        ctx.fillText('COMBO!', this.x, this.y - 40);
+      }
+      if(this.isDead) {
+        ctx.fillStyle = 'rgba(0,0,0,0.7)';
+        ctx.fillRect(this.x, this.y, this.w, this.h);
+        ctx.fillStyle = 'white';
+        ctx.font = '30px monospace';
+        ctx.fillText('DEAD', this.x + 5, this.y + this.h/2);
+      }
+    }
+  }
+
+  const player1 = new Fighter(100, 'deepskyblue');
+  const player2 = new Fighter(W - 150, 'crimson');
+
+  function aiControl() {
+    if(player2.isDead) return;
+    if(player2.x < player1.x - 60) {
+      player2.pressed.left = false;
+      player2.pressed.right = true;
+    } else if(player2.x > player1.x + 60) {
+      player2.pressed.left = true;
+      player2.pressed.right = false;
+    } else {
+      player2.pressed.left = false;
+      player2.pressed.right = false;
+    }
+    if(player2.attackCooldown === 0) {
+      const r = Math.random();
+      if(r < 0.02) player2.attack('light', player1);
+      else if(r < 0.03) player2.attack('heavy', player1);
+      else if(r < 0.035) player2.attack('special', player1);
+    }
+  }
+
+  function bindBtn(id, actionDown, actionUp) {
+    const btn = document.getElementById(id);
+    if(!btn) return;
+    btn.addEventListener('touchstart', e => {
+      e.preventDefault();
+      actionDown();
+    }, {passive:false});
+    btn.addEventListener('touchend', e => {
+      e.preventDefault();
+      if(actionUp) actionUp();
+    }, {passive:false});
+    btn.addEventListener('touchcancel', e => {
+      e.preventDefault();
+      if(actionUp) actionUp();
+    }, {passive:false});
+  }
+
+  bindBtn('p1-left', () => player1.pressed.left = true, () => player1.pressed.left = false);
+  bindBtn('p1-right', () => player1.pressed.right = true, () => player1.pressed.right = false);
+  bindBtn('p1-light', () => player1.attack('light', player2));
+  bindBtn('p1-heavy', () => player1.attack('heavy', player2));
+  bindBtn('p1-special', () => player1.attack('special', player2));
+
+  function loop() {
+    ctx.clearRect(0, 0, W, H);
+
+    aiControl();
+
+    player1.update(player2);
+    player2.update(player1);
+
+    ctx.strokeStyle = '#666';
+    ctx.beginPath();
+    ctx.moveTo(0, H - 20);
+    ctx.lineTo(W, H - 20);
+    ctx.stroke();
+
+    player1.draw(ctx);
+    player2.draw(ctx);
+
+    if(player1.isDead || player2.isDead) {
+      ctx.fillStyle = 'white';
+      ctx.font = '40px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(player1.isDead ? '红方获胜!' : '蓝方获胜!', W/2, H/2);
+    } else {
+      requestAnimationFrame(loop);
+    }
+  }
+  loop();
+})();
+</script>
+
+</body>
+</html>
